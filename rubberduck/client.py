@@ -22,7 +22,7 @@ LLM_TIMEOUT = float(os.getenv("RUBBERDUCK_TIMEOUT", "30"))
 
 @dataclass
 class DuckConfig:
-    base_url: str = field(default_factory=lambda: os.getenv("ROUTER_BASE_URL", "http://localhost:20128"))
+    base_url: str = field(default_factory=lambda: os.getenv("ROUTER_BASE_URL", "http://localhost:20128/v1"))
     api_key: str = field(default_factory=lambda: os.getenv("ROUTER_API_KEY", "9router"))
     model: str = field(default_factory=lambda: os.getenv("RUBBERDUCK_MODEL", "glm-4.6"))
     tone: str = field(default_factory=lambda: os.getenv("RUBBERDUCK_TONE", "stoic"))
@@ -61,13 +61,14 @@ class DuckClient:
                     temperature=0.7,
                     max_tokens=200,
                 )
-                return response.choices[0].message.content.strip()
+                return (response.choices[0].message.content or "").strip()
             except (APITimeoutError, APIConnectionError, RateLimitError) as e:
                 last_error = e
                 if attempt < MAX_RETRIES - 1:
                     delay = RETRY_BASE_DELAY * (2 ** attempt)
                     time.sleep(delay)
                 continue
+        assert last_error is not None
         raise last_error
 
     def ask(self, user_input: str) -> str:

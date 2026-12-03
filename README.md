@@ -62,9 +62,21 @@ cp .env.example .env
 ```
 
 ```env
-ROUTER_BASE_URL=http://localhost:20128
-ROUTER_API_KEY=9router
-RUBBERDUCK_MODEL=glm-4.6
+# Example 1: OpenAI
+ROUTER_BASE_URL=https://api.openai.com/v1
+ROUTER_API_KEY=sk-...
+RUBBERDUCK_MODEL=gpt-4o-mini
+
+# Example 2: Ollama (free & local)
+# ROUTER_BASE_URL=http://localhost:11434/v1
+# ROUTER_API_KEY=ollama
+# RUBBERDUCK_MODEL=llama3.2
+
+# Example 3: 9router
+# ROUTER_BASE_URL=http://localhost:20128/v1
+# ROUTER_API_KEY=sk-9routerdefaultkey
+# RUBBERDUCK_MODEL=cbai/glm-5.2
+
 RUBBERDUCK_TONE=stoic
 ```
 
@@ -84,8 +96,20 @@ rubberduck -f src/auth.py
 # Pipe a file
 rubberduck < src/auth.py
 
+# Question your latest git changes
+rubberduck --diff
+
 # Pure interactive — just start talking
 rubberduck
+
+# Save & resume debugging sessions
+rubberduck -f src/auth.py --save auth-bug
+rubberduck --resume auth-bug
+rubberduck --list
+rubberduck --delete auth-bug
+
+# Export question trace as Markdown
+rubberduck "I'm stuck on a race condition" --export trace.md
 ```
 
 ### In-session commands

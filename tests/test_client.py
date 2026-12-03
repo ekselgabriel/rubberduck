@@ -3,6 +3,7 @@
 from unittest.mock import MagicMock, patch
 
 import pytest
+from openai import APIConnectionError, APITimeoutError, AuthenticationError
 
 from rubberduck.client import DuckClient, DuckConfig
 from rubberduck.prompts import get_tone
@@ -140,3 +141,71 @@ class TestDuckClientAsk:
         q = client.ask("input")
 
         assert q == "trimmed question?"
+
+
+class TestDuckClientRetry:
+    @patch("rubberduck.client.time.sleep")
+    @patch("rubberduck.client.OpenAI")
+    def test_retries_transient_timeout_and_succeeds(
+        self, mock_openai_cls, mock_sleep, config, mock_response
+    ):
+        mock_client = MagicMock()
+        mock_openai_cls.return_value = mock_client
+        req = MagicMock()
+        mock_client.chat.completions.create.side_effect = [
+            APITimeoutError(request=req),
+            APITimeoutError(request=req),
+            mock_response("Recovered question?"),
+        ]
+
+        client = DuckClient(config)
+        client.set_system("sys")
+        q = client.ask("hello")
+
+        assert q == "Recovered question?"
+        assert mock_client.chat.completions.create.call_count == 3
+        assert mock_sleep.call_count == 2
+
+    @patch("rubberduck.client.time.sleep")
+    @patch("rubberduck.client.OpenAI")
+    def test_raises_after_exhausting_retries(self, mock_openai_cls, mock_sleep, config):
+        mock_client = MagicMock()
+        mock_openai_cls.return_value = mock_client
+        req = MagicMock()
+        mock_client.chat.completions.create.side_effect = APIConnectionError(request=req)
+
+        client = DuckClient(config)
+        client.set_system("sys")
+        with pytest.raises(APIConnectionError):
+            client.first_question()
+
+        assert mock_client.chat.completions.create.call_count == 3
+
+    @patch("rubberduck.client.time.sleep")
+    @patch("rubberduck.client.OpenAI")
+    def test_does_not_retry_auth_error(self, mock_openai_cls, mock_sleep, config):
+        mock_client = MagicMock()
+        mock_openai_cls.return_value = mock_client
+        resp = MagicMock()
+        resp.status_code = 401
+        mock_client.chat.completions.create.side_effect = AuthenticationError(
+            "bad key", response=resp, body=None
+        )
+
+        client = DuckClient(config)
+        client.set_system("sys")
+        with pytest.raises(AuthenticationError):
+            client.first_question()
+
+        assert mock_client.chat.completions.create.call_count == 1
+        mock_sleep.assert_not_called()
+
+    @patch("rubberduck.client.OpenAI")
+    def test_handles_none_content_safely(self, mock_openai_cls, config, mock_response):
+        mock_client = MagicMock()
+        mock_openai_cls.return_value = mock_client
+        mock_client.chat.completions.create.return_value = mock_response(None)
+
+        client = DuckClient(config)
+        client.set_system("sys")
+        assert client.first_question() == ""

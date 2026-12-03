@@ -160,3 +160,129 @@ class TestCLISession:
 
         assert result.exit_code == 1
         assert "Failed to connect" in result.output or "Error" in result.output
+
+    @patch("rubberduck.client.OpenAI")
+    def test_ctrl_c_during_ask_exits_gracefully(self, mock_openai_cls):
+        """KeyboardInterrupt during ask() prints summary without error banner."""
+        mock_client = MagicMock()
+        mock_openai_cls.return_value = mock_client
+        mock_client.chat.completions.create.side_effect = [
+            MagicMock(choices=[MagicMock(message=MagicMock(content="First question?"))]),
+            KeyboardInterrupt(),
+        ]
+
+        runner = CliRunner()
+        result = runner.invoke(main, ["my bug"], input="my answer\n")
+
+        assert result.exit_code == 0
+        assert "Interrupted" in result.output
+        assert "First question?" in result.output
+        assert "Error:" not in result.output
+
+
+class TestCLIResumeAndSave:
+    @patch("rubberduck.client.OpenAI")
+    def test_resume_shows_last_question_without_reasking_first(
+        self, mock_openai_cls, tmp_path, monkeypatch
+    ):
+        db = tmp_path / "sessions.db"
+        monkeypatch.setattr("rubberduck.session.DEFAULT_DB_PATH", db)
+
+        from rubberduck.session import save_session, load_session
+
+        save_session(
+            "auth-bug",
+            [
+                {"role": "system", "content": "You are rubberduck"},
+                {"role": "user", "content": "Context: bug"},
+                {"role": "assistant", "content": "Which function mutated it?"},
+            ],
+            "stoic",
+            "fake-model",
+            str(db),
+        )
+
+        mock_client = MagicMock()
+        mock_openai_cls.return_value = mock_client
+        mock_client.chat.completions.create.return_value = MagicMock(
+            choices=[MagicMock(message=MagicMock(content="What did check_user return?"))]
+        )
+
+        runner = CliRunner()
+        result = runner.invoke(main, ["--resume", "auth-bug"], input="check_user\n/quit\n")
+
+        assert result.exit_code == 0
+        assert "Which function mutated it?" in result.output
+        assert "What did check_user return?" in result.output
+        # Only 1 LLM call for the new user answer, NOT another first_question()
+        assert mock_client.chat.completions.create.call_count == 1
+
+        updated = load_session("auth-bug", str(db))
+        assert updated is not None
+        assert updated["messages"][-1]["content"] == "What did check_user return?"
+
+    def test_resume_missing_session_exits_nonzero(self, tmp_path, monkeypatch):
+        db = tmp_path / "sessions.db"
+        monkeypatch.setattr("rubberduck.session.DEFAULT_DB_PATH", db)
+
+        runner = CliRunner()
+        result = runner.invoke(main, ["--resume", "does-not-exist"])
+
+        assert result.exit_code == 1
+        assert "Session not found" in result.output
+
+
+class TestCLIDiffAndExport:
+    @patch("rubberduck.client.OpenAI")
+    @patch("rubberduck.cli.subprocess.run")
+    def test_diff_option_feeds_git_diff(self, mock_run, mock_openai_cls):
+        mock_run.return_value = MagicMock(
+            returncode=0,
+            stdout="diff --git a/app.py b/app.py\n+x = None\n",
+            stderr="",
+        )
+        mock_client = MagicMock()
+        mock_openai_cls.return_value = mock_client
+        mock_client.chat.completions.create.return_value = MagicMock(
+            choices=[MagicMock(message=MagicMock(content="Why set x to None here?"))]
+        )
+
+        runner = CliRunner()
+        result = runner.invoke(main, ["--diff"], input="/quit\n")
+
+        assert result.exit_code == 0
+        assert "Why set x to None here?" in result.output
+        sent_messages = mock_client.chat.completions.create.call_args[1]["messages"]
+        assert any("diff --git" in m["content"] for m in sent_messages)
+
+    @patch("rubberduck.client.OpenAI")
+    @patch("rubberduck.cli.subprocess.run")
+    def test_diff_option_empty_exits_cleanly(self, mock_run, mock_openai_cls):
+        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
+
+        runner = CliRunner()
+        result = runner.invoke(main, ["--diff"])
+
+        assert result.exit_code == 1
+        assert "No git diff" in result.output
+        mock_openai_cls.return_value.chat.completions.create.assert_not_called()
+
+    @patch("rubberduck.client.OpenAI")
+    def test_export_writes_markdown_summary(self, mock_openai_cls, tmp_path):
+        mock_client = MagicMock()
+        mock_openai_cls.return_value = mock_client
+        mock_client.chat.completions.create.return_value = MagicMock(
+            choices=[MagicMock(message=MagicMock(content="What changed before the crash?"))]
+        )
+
+        export_file = tmp_path / "trace.md"
+        runner = CliRunner()
+        result = runner.invoke(
+            main, ["crash on startup", "--export", str(export_file)], input="/quit\n"
+        )
+
+        assert result.exit_code == 0
+        assert export_file.exists()
+        content = export_file.read_text(encoding="utf-8")
+        assert "What changed before the crash?" in content
+        assert "rubberduck" in content
