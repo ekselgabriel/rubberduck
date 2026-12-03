@@ -49,6 +49,9 @@ def save_session(
     db_path: str | None = None,
 ) -> None:
     """Save (or update) a session by name."""
+    clean_name = name.strip()
+    if not clean_name:
+        raise ValueError("Session name cannot be empty.")
     conn = _connect(db_path)
     now = datetime.now().isoformat()
     conn.execute(
@@ -61,7 +64,7 @@ def save_session(
             model     = excluded.model,
             updated_at = excluded.updated_at
         """,
-        (name, json.dumps(messages), tone, model, now, now),
+        (clean_name, json.dumps(messages), tone, model, now, now),
     )
     conn.commit()
     conn.close()

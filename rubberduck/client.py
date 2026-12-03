@@ -15,7 +15,7 @@ load_dotenv()
 
 
 # Retry config for transient LLM errors
-MAX_RETRIES = int(os.getenv("RUBBERDUCK_MAX_RETRIES", "3"))
+MAX_RETRIES = max(1, int(os.getenv("RUBBERDUCK_MAX_RETRIES", "3")))
 RETRY_BASE_DELAY = float(os.getenv("RUBBERDUCK_RETRY_DELAY", "1.0"))
 LLM_TIMEOUT = float(os.getenv("RUBBERDUCK_TIMEOUT", "30"))
 
@@ -60,8 +60,9 @@ class DuckClient:
 
     def _call_llm(self) -> str:
         """Call the LLM with retry on transient errors. Returns question text."""
+        attempts = max(1, MAX_RETRIES)
         last_error = None
-        for attempt in range(MAX_RETRIES):
+        for attempt in range(attempts):
             try:
                 response = self.client.chat.completions.create(
                     model=self.config.model,
@@ -72,7 +73,7 @@ class DuckClient:
                 return (response.choices[0].message.content or "").strip()
             except (APITimeoutError, APIConnectionError, RateLimitError) as e:
                 last_error = e
-                if attempt < MAX_RETRIES - 1:
+                if attempt < attempts - 1:
                     delay = RETRY_BASE_DELAY * (2 ** attempt)
                     time.sleep(delay)
                 continue

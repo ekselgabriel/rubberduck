@@ -220,3 +220,17 @@ class TestDuckClientRetry:
         client = DuckClient(config)
         client.set_system("sys")
         assert client.first_question() == ""
+
+    @patch("rubberduck.client.OpenAI")
+    def test_max_retries_zero_still_attempts_once(
+        self, mock_openai_cls, config, mock_response, monkeypatch
+    ):
+        monkeypatch.setattr("rubberduck.client.MAX_RETRIES", 0)
+        mock_client = MagicMock()
+        mock_openai_cls.return_value = mock_client
+        mock_client.chat.completions.create.return_value = mock_response("One shot?")
+
+        client = DuckClient(config)
+        client.set_system("sys")
+        assert client.first_question() == "One shot?"
+        assert mock_client.chat.completions.create.call_count == 1

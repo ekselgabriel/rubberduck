@@ -29,6 +29,11 @@ class TestFileReading:
             _read_file("nonexistent_file_xyz.py")
         assert exc.value.code == 1
 
+    def test_read_file_directory_exits(self, tmp_path):
+        with pytest.raises(SystemExit) as exc:
+            _read_file(str(tmp_path))
+        assert exc.value.code == 1
+
 
 class TestStdinReading:
     def test_read_stdin_returns_empty_when_tty(self):
@@ -443,3 +448,30 @@ class TestCLISessionCommandsAndManagement:
         assert result.exit_code == 0
         assert "Commands: /quit" in result.output
         assert result.output.count("What failed?") >= 2
+
+    @patch("rubberduck.client.OpenAI")
+    def test_max_turns_counts_user_answers_accurately(self, mock_openai_cls, monkeypatch):
+        monkeypatch.setenv("RUBBERDUCK_MAX_TURNS", "2")
+        mock_client = MagicMock()
+        mock_openai_cls.return_value = mock_client
+        mock_client.chat.completions.create.side_effect = [
+            MagicMock(choices=[MagicMock(message=MagicMock(content="Q1?"))]),
+            MagicMock(choices=[MagicMock(message=MagicMock(content="Q2?"))]),
+            MagicMock(choices=[MagicMock(message=MagicMock(content="Q3?"))]),
+        ]
+
+        runner = CliRunner()
+        result = runner.invoke(main, ["bug"], input="ans1\nans2\n")
+
+        assert result.exit_code == 0
+        assert "Q1?" in result.output
+        assert "Q2?" in result.output
+        assert "Q3?" in result.output
+        assert "Max turns reached" in result.output
+        assert mock_client.chat.completions.create.call_count == 3
+
+    def test_empty_save_name_exits_nonzero(self):
+        runner = CliRunner()
+        result = runner.invoke(main, ["bug", "--save", "   "])
+        assert result.exit_code == 1
+        assert "cannot be empty" in result.output.lower()

@@ -144,6 +144,10 @@ class TestDuckClientSessionIntegration:
                 assert client.restore("test-session") is True
                 mock_load.assert_called_once_with("test-session")
 
+    def test_save_empty_name_raises_value_error(self, db_path, sample_messages):
+        with pytest.raises(ValueError):
+            save_session("   ", sample_messages, "stoic", "m", db_path)
+
     def test_client_restore_nonexistent(self):
         from unittest.mock import MagicMock, patch
         from rubberduck.client import DuckClient, DuckConfig

@@ -54,6 +54,9 @@ def _read_file(path: str) -> str:
     if not p.exists():
         console.print(f"[red]File not found: {path}[/red]")
         sys.exit(1)
+    if not p.is_file():
+        console.print(f"[red]Not a file: {path}[/red]")
+        sys.exit(1)
     content = p.read_text(encoding="utf-8", errors="replace")
     # Truncate huge files — rubberduck needs the gist, not the whole file
     max_chars = 8000
@@ -184,8 +187,8 @@ def _run_session(
 
         _print_question(first_q)
 
-    # Interactive loop
-    turn = 1
+    # Interactive loop (counts user answer turns)
+    turn = 0
     while True:
         try:
             console.print()
@@ -325,6 +328,10 @@ def main(input_text: str | None, file_path: str | None, use_diff: bool,
         else:
             console.print(f"[red]Session not found: {delete_name}[/red]")
         return
+
+    if save_name is not None and not save_name.strip():
+        console.print("[red]Session name cannot be empty.[/red]")
+        sys.exit(1)
 
     config = DuckConfig()
     if tone_name:
