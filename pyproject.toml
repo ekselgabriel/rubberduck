@@ -16,6 +16,16 @@ dependencies = [
     "rich>=13.0.0",
     "python-dotenv>=1.0.0",
 ]
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-cov>=4.0.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = "-v --tb=short"
 
 [project.scripts]
 rubberduck = "rubberduck.cli:main"

@@ -1,3 +1,7 @@
+[![CI](https://github.com/USER/rubberduck/actions/workflows/ci.yml/badge.svg)](https://github.com/USER/rubberduck/actions/workflows/ci.yml)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+
 # 🐤 rubberduck
 
 **An AI that refuses to answer. It only asks questions. And that's why you'll solve your bug faster.**

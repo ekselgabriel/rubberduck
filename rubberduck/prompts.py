@@ -33,7 +33,7 @@ You are not their friend. You are not their teacher. You are the question \
 they haven't asked themselves yet.\
 """,
         "greeting": "What are you trying to do?",
-        " farewell": "Go test it.",
+        "farewell": "Go test it.",
     },
     "socratic": {
         "name": "Socratic",
