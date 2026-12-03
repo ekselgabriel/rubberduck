@@ -3,12 +3,21 @@
 from __future__ import annotations
 
 import os
+import time
 from dataclasses import dataclass, field
 
 from dotenv import load_dotenv
-from openai import OpenAI
+from openai import OpenAI, APITimeoutError, APIConnectionError, RateLimitError
+
+from .session import save_session, load_session
 
 load_dotenv()
+
+
+# Retry config for transient LLM errors
+MAX_RETRIES = int(os.getenv("RUBBERDUCK_MAX_RETRIES", "3"))
+RETRY_BASE_DELAY = float(os.getenv("RUBBERDUCK_RETRY_DELAY", "1.0"))
+LLM_TIMEOUT = float(os.getenv("RUBBERDUCK_TIMEOUT", "30"))
 
 
 @dataclass
@@ -28,6 +37,7 @@ class DuckClient:
         self.client = OpenAI(
             base_url=self.config.base_url,
             api_key=self.config.api_key,
+            timeout=LLM_TIMEOUT,
         )
         self.messages: list[dict[str, str]] = []
 
@@ -40,28 +50,36 @@ class DuckClient:
         if context:
             self.messages.append({"role": "user", "content": context})
 
+    def _call_llm(self) -> str:
+        """Call the LLM with retry on transient errors. Returns question text."""
+        last_error = None
+        for attempt in range(MAX_RETRIES):
+            try:
+                response = self.client.chat.completions.create(
+                    model=self.config.model,
+                    messages=self.messages,
+                    temperature=0.7,
+                    max_tokens=200,
+                )
+                return response.choices[0].message.content.strip()
+            except (APITimeoutError, APIConnectionError, RateLimitError) as e:
+                last_error = e
+                if attempt < MAX_RETRIES - 1:
+                    delay = RETRY_BASE_DELAY * (2 ** attempt)
+                    time.sleep(delay)
+                continue
+        raise last_error
+
     def ask(self, user_input: str) -> str:
         """Send user input, get rubberduck's next question back."""
         self.messages.append({"role": "user", "content": user_input})
-        response = self.client.chat.completions.create(
-            model=self.config.model,
-            messages=self.messages,
-            temperature=0.7,
-            max_tokens=200,
-        )
-        question = response.choices[0].message.content.strip()
+        question = self._call_llm()
         self.messages.append({"role": "assistant", "content": question})
         return question
 
     def first_question(self) -> str:
         """Get the opening question (after system + context are set)."""
-        response = self.client.chat.completions.create(
-            model=self.config.model,
-            messages=self.messages,
-            temperature=0.7,
-            max_tokens=200,
-        )
-        question = response.choices[0].message.content.strip()
+        question = self._call_llm()
         self.messages.append({"role": "assistant", "content": question})
         return question
 
@@ -69,3 +87,17 @@ class DuckClient:
     def history(self) -> list[dict[str, str]]:
         """Full message history (system + all turns)."""
         return list(self.messages)
+
+    def save(self, name: str) -> None:
+        """Save current session to SQLite by name."""
+        save_session(name, self.messages, self.config.tone, self.config.model)
+
+    def restore(self, name: str) -> bool:
+        """Load a saved session by name. Returns True if found."""
+        data = load_session(name)
+        if data is None:
+            return False
+        self.messages = data["messages"]
+        self.config.tone = data["tone"]
+        self.config.model = data["model"]
+        return True

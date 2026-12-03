@@ -107,6 +107,10 @@ def _run_session(client: DuckClient, context: str, tone_name: str) -> None:
     # Get first question
     try:
         first_q = client.first_question()
+    except KeyboardInterrupt:
+        console.print("\n[dim]Interrupted.[/dim]")
+        _print_summary(client)
+        return
     except Exception as e:
         console.print(f"[red]Failed to connect to LLM: {e}[/red]")
         console.print("[dim]Check ROUTER_BASE_URL and ROUTER_API_KEY in your .env[/dim]")
@@ -183,8 +187,18 @@ def _run_session(client: DuckClient, context: str, tone_name: str) -> None:
 @click.option("-f", "--file", "file_path", help="Feed a file as context.")
 @click.option("-t", "--tone", "tone_name", default=None,
               help="Tone: stoic (default), socratic, curious.")
+@click.option("--save", "save_name", default=None,
+              help="Save this session to disk under this name when exiting.")
+@click.option("--resume", "resume_name", default=None,
+              help="Resume a previously saved session by name.")
+@click.option("--list", "list_sessions_flag", is_flag=True, default=False,
+              help="List all saved sessions.")
+@click.option("--delete", "delete_name", default=None,
+              help="Delete a saved session by name.")
 @click.version_option(package_name="rubberduck")
-def main(input_text: str | None, file_path: str | None, tone_name: str | None):
+def main(input_text: str | None, file_path: str | None, tone_name: str | None,
+         save_name: str | None, resume_name: str | None,
+         list_sessions_flag: bool, delete_name: str | None):
     """rubberduck — an AI that only asks questions. Never answers.
 
     \b
@@ -193,30 +207,78 @@ def main(input_text: str | None, file_path: str | None, tone_name: str | None):
         rubberduck "I have a null pointer" # start with a problem
         rubberduck < src/auth.py           # pipe a file
         rubberduck -f src/auth.py          # feed a file
+        rubberduck --save auth-bug         # save session on exit
+        rubberduck --resume auth-bug       # resume saved session
+        rubberduck --list                  # list all saved sessions
+        rubberduck --delete auth-bug       # delete a saved session
     """
+    # --list: show all sessions and exit
+    if list_sessions_flag:
+        from .session import list_sessions
+        sessions = list_sessions()
+        if not sessions:
+            console.print("[dim]No saved sessions.[/dim]")
+        else:
+            console.print()
+            console.print(Rule(title="Saved sessions", style="yellow"))
+            for s in sessions:
+                console.print(
+                    f"  [bold yellow]{s['name']}[/bold yellow]  "
+                    f"[dim]{s['tone']} · {s['model']} · {s['updated_at'][:16]}[/dim]"
+                )
+            console.print(Rule(style="yellow"))
+            console.print()
+        return
+
+    # --delete: delete session and exit
+    if delete_name:
+        from .session import delete_session
+        if delete_session(delete_name):
+            console.print(f"[green]Deleted session: {delete_name}[/green]")
+        else:
+            console.print(f"[red]Session not found: {delete_name}[/red]")
+        return
+
     config = DuckConfig()
     if tone_name:
         config.tone = tone_name
 
     tone = get_tone(config.tone)
     client = DuckClient(config)
-    client.set_system(tone["system"])
 
-    # Gather context: explicit arg > file > stdin
-    context = ""
-    if input_text:
-        context = f"Context: {input_text}"
-    elif file_path:
-        context = _read_file(file_path)
+    # --resume: load saved session
+    resumed = False
+    if resume_name:
+        if client.restore(resume_name):
+            resumed = True
+            console.print(f"[dim]Resumed session: {resume_name}[/dim]")
+        else:
+            console.print(f"[red]Session not found: {resume_name}[/red]")
+            return
     else:
-        stdin_data = _read_stdin()
-        if stdin_data:
-            if "\n" in stdin_data and len(stdin_data) > 200:
-                context = f"Here's something I'm working on:\n```\n{stdin_data}\n```"
-            else:
-                context = f"Context: {stdin_data}"
+        client.set_system(tone["system"])
+
+    # Gather context: explicit arg > file > stdin (skip if resuming)
+    context = ""
+    if not resumed:
+        if input_text:
+            context = f"Context: {input_text}"
+        elif file_path:
+            context = _read_file(file_path)
+        else:
+            stdin_data = _read_stdin()
+            if stdin_data:
+                if "\n" in stdin_data and len(stdin_data) > 200:
+                    context = f"Here's something I'm working on:\n```\n{stdin_data}\n```"
+                else:
+                    context = f"Context: {stdin_data}"
 
     _run_session(client, context, tone["name"])
+
+    # --save: persist session after exit
+    if save_name:
+        client.save(save_name)
+        console.print(f"[green]Session saved: {save_name}[/green]")
 
 
 if __name__ == "__main__":
