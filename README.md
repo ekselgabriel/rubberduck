@@ -6,6 +6,8 @@
 
 **An AI that refuses to answer. It only asks questions. And that's why you'll solve your bug faster.**
 
+![rubberduck demo](assets/demo.gif)
+
 ```
 $ rubberduck "I'm getting a null pointer in my auth service"
 
