@@ -1,0 +1,194 @@
+# 🐤 rubberduck
+
+**An AI that refuses to answer. It only asks questions. And that's why you'll solve your bug faster.**
+
+```
+$ rubberduck "I'm getting a null pointer in my auth service"
+
+🐤  What evidence do you have that the pointer is actually null?
+
+> well the error message says NullPointerException
+
+   What does the error message not tell you?
+
+> ...hmm. It doesn't say which object is null.
+
+      Which line threw it?
+
+> line 42. user.getId()
+
+         Can getId() return null, or can user be null?
+
+> ...oh. user can be null when the session expired.
+
+            What assumption about user did you not verify?
+```
+
+---
+
+## Why?
+
+Every AI tool today **gives you answers**. ChatGPT, Copilot, Claude — they rush to solve your problem for you.
+
+That's the problem.
+
+When someone hands you the answer, you don't build the mental model. You paste the fix, the bug disappears, and three weeks later it comes back with friends.
+
+**rubberduck does the opposite.** It never answers. It never writes code. It never explains. It only asks questions — sharp, relentless, Socratic questions that force you to verbalize your assumptions and find the gap yourself.
+
+It's the senior engineer who refuses to give you the answer because they know you'll learn more finding it.
+
+It's rubber duck debugging, but the duck actually pushes back.
+
+---
+
+## Install
+
+```bash
+pip install -e .
+```
+
+Set up your LLM endpoint:
+
+```bash
+cp .env.example .env
+# Edit .env — point to your OpenAI-compatible API
+```
+
+```env
+ROUTER_BASE_URL=http://localhost:20128
+ROUTER_API_KEY=9router
+RUBBERDUCK_MODEL=glm-4.6
+RUBBERDUCK_TONE=stoic
+```
+
+Any OpenAI-compatible endpoint works (GLM, OpenAI, Ollama, LM Studio, etc).
+
+---
+
+## Usage
+
+```bash
+# Start a session — describe your problem
+rubberduck "I'm stuck on a memory leak in my Go service"
+
+# Feed a file as context
+rubberduck -f src/auth.py
+
+# Pipe a file
+rubberduck < src/auth.py
+
+# Pure interactive — just start talking
+rubberduck
+```
+
+### In-session commands
+
+| Command | What it does |
+|---------|-------------|
+| `/quit` | Exit. Shows all questions asked. |
+| `/history` | Show every question rubberduck asked you so far. |
+| `/again` | Ask the question differently. |
+| `/tone stoic` | Switch tone mid-session (stoic / socratic / curious). |
+
+---
+
+## Tones
+
+rubberduck has three personalities. Same rule applies to all: **never answer, only ask.**
+
+| Tone | Vibe | Example question |
+|------|------|-----------------|
+| **stoic** *(default)* | Direct, sharp, no warmth. Cuts through rambling. | "What assumption have you not tested?" |
+| **socratic** | Patient, layered. Each question goes one deeper. | "What did you mean by 'it works'?" |
+| **curious** | Warm but relentless. Like a smart curious friend. | "What made you assume the input is valid?" |
+
+Switch mid-session:
+
+```bash
+> /tone curious
+# rubberduck is now warm and curious
+```
+
+---
+
+## The Philosophy
+
+> *"The senior engineer who refuses to give you the answer because they know you'll learn more finding it."*
+
+Most AI tools optimize for **speed of resolution**. rubberduck optimizes for **depth of understanding.**
+
+The bet: if you're forced to answer 5 sharp questions about your bug, you will:
+
+1. Find the actual root cause (not the symptom)
+2. Understand why it happened
+3. Not repeat it next month
+
+Every question rubberduck asks is recorded. At the end of the session, you get a list of every question — a debugging trace of your own thinking.
+
+```
+────────────── Questions rubberduck asked you ──────────────
+  1. What are you trying to do?
+  2. What evidence do you have that the pointer is null?
+  3. What does the error message not tell you?
+  4. Which line threw it?
+  5. Can getId() return null, or can user be null?
+  6. What assumption about user did you not verify?
+──────────────────────────────────────────────────────────
+
+Go test it.
+```
+
+---
+
+## How it works
+
+```
+You describe a problem / feed a file
+         │
+         ▼
+   ┌─────────────┐
+   │ rubberduck  │  System prompt locks it:
+   │   (LLM)     │  "You NEVER answer. Only ask.
+   │             │   One question. Two sentences max."
+   └──────┬──────┘
+          │
+          ▼
+   You answer → rubberduck asks a deeper question
+          │
+          ▼
+   Repeat until you find it yourself
+          │
+          ▼
+   Exit → full question history printed
+```
+
+The system prompt is the whole product. It's engineered to:
+- **Refuse** to answer, even if you beg
+- **Redirect** your questions back as deeper questions
+- **Cut through** rambling with a single pointed question
+- **Never repeat** a question already asked
+- **Stop** when you say you solved it
+
+---
+
+## Requirements
+
+- Python ≥ 3.10
+- Any OpenAI-compatible LLM endpoint (GLM, OpenAI, Ollama, LM Studio, vLLM, etc.)
+
+---
+
+## License
+
+MIT
+
+---
+
+<div align="center">
+
+**rubberduck won't help you. That's how it helps you.**
+
+🐤
+
+</div>
