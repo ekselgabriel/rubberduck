@@ -85,5 +85,6 @@ You are endlessly curious. Never satisfied. Always one more question.\
 
 
 def get_tone(name: str) -> dict:
-    """Get tone preset by name. Falls back to stoic."""
-    return TONES.get(name, TONES["stoic"])
+    """Get tone preset by name (case-insensitive). Falls back to stoic."""
+    key = (name or "").strip().lower()
+    return TONES.get(key, TONES["stoic"])

@@ -286,3 +286,160 @@ class TestCLIDiffAndExport:
         content = export_file.read_text(encoding="utf-8")
         assert "What changed before the crash?" in content
         assert "rubberduck" in content
+
+    @patch("rubberduck.client.OpenAI")
+    @patch("rubberduck.cli.subprocess.run")
+    def test_diff_passes_utf8_encoding(self, mock_run, mock_openai_cls):
+        mock_run.return_value = MagicMock(returncode=0, stdout="diff --git a/a.py b/a.py\n+x=1\n", stderr="")
+        mock_client = MagicMock()
+        mock_openai_cls.return_value = mock_client
+        mock_client.chat.completions.create.return_value = MagicMock(
+            choices=[MagicMock(message=MagicMock(content="Why x=1?"))]
+        )
+
+        runner = CliRunner()
+        result = runner.invoke(main, ["--diff"], input="/quit\n")
+
+        assert result.exit_code == 0
+        kwargs = mock_run.call_args.kwargs
+        assert kwargs.get("encoding") == "utf-8"
+        assert kwargs.get("errors") == "replace"
+
+
+class TestCLISessionCommandsAndManagement:
+    @patch("rubberduck.client.OpenAI")
+    def test_tone_switch_mid_session_preserves_history(self, mock_openai_cls, tmp_path, monkeypatch):
+        db = tmp_path / "sessions.db"
+        monkeypatch.setattr("rubberduck.session.DEFAULT_DB_PATH", db)
+
+        captured_messages = []
+
+        def fake_create(**kwargs):
+            captured_messages.append([dict(m) for m in kwargs["messages"]])
+            return MagicMock(choices=[MagicMock(message=MagicMock(content="Next question?"))])
+
+        mock_client = MagicMock()
+        mock_openai_cls.return_value = mock_client
+        mock_client.chat.completions.create.side_effect = fake_create
+
+        runner = CliRunner()
+        result = runner.invoke(
+            main,
+            ["initial bug", "--save", "tone-test"],
+            input="/tone curious\nmy answer\n/quit\n",
+        )
+
+        assert result.exit_code == 0
+        assert "Tone switched to: curious" in result.output
+        # Second call must still include initial bug context + first question!
+        assert len(captured_messages) == 2
+        assert any("initial bug" in m["content"] for m in captured_messages[1])
+        assert "curious" in captured_messages[1][0]["content"].lower()
+
+        from rubberduck.session import load_session
+        saved = load_session("tone-test", str(db))
+        assert saved is not None
+        assert saved["tone"] == "curious"
+
+    @patch("rubberduck.cli._read_stdin", return_value="")
+    @patch("rubberduck.client.OpenAI")
+    def test_again_with_no_user_input_does_not_call_llm(self, mock_openai_cls, _mock_stdin):
+        mock_client = MagicMock()
+        mock_openai_cls.return_value = mock_client
+        mock_client.chat.completions.create.return_value = MagicMock(
+            choices=[MagicMock(message=MagicMock(content="First question?"))]
+        )
+
+        runner = CliRunner()
+        result = runner.invoke(main, input="/again\n/quit\n")
+
+        assert result.exit_code == 0
+        assert mock_client.chat.completions.create.call_count == 1
+        assert "Nothing to re-ask" in result.output
+
+    @patch("rubberduck.client.OpenAI")
+    def test_again_handles_llm_error_gracefully(self, mock_openai_cls):
+        mock_client = MagicMock()
+        mock_openai_cls.return_value = mock_client
+        mock_client.chat.completions.create.side_effect = [
+            MagicMock(choices=[MagicMock(message=MagicMock(content="First question?"))]),
+            Exception("network down"),
+        ]
+
+        runner = CliRunner()
+        result = runner.invoke(main, ["my bug"], input="/again\n")
+
+        assert result.exit_code == 0
+        assert "Failed to connect to LLM" in result.output
+        assert "Traceback" not in result.output
+
+    @patch("rubberduck.client.OpenAI")
+    def test_resume_with_tone_override(self, mock_openai_cls, tmp_path, monkeypatch):
+        db = tmp_path / "sessions.db"
+        monkeypatch.setattr("rubberduck.session.DEFAULT_DB_PATH", db)
+
+        from rubberduck.session import save_session, load_session
+        save_session(
+            "s1",
+            [
+                {"role": "system", "content": get_tone("stoic")["system"]},
+                {"role": "user", "content": "bug"},
+                {"role": "assistant", "content": "Why?"},
+            ],
+            "stoic",
+            "fake-model",
+            str(db),
+        )
+
+        mock_client = MagicMock()
+        mock_openai_cls.return_value = mock_client
+        mock_client.chat.completions.create.return_value = MagicMock(
+            choices=[MagicMock(message=MagicMock(content="Curious follow-up?"))]
+        )
+
+        runner = CliRunner()
+        result = runner.invoke(main, ["--resume", "s1", "-t", "curious"], input="ans\n/quit\n")
+
+        assert result.exit_code == 0
+        assert "Tone: Curious" in result.output
+        saved = load_session("s1", str(db))
+        assert saved["tone"] == "curious"
+
+    def test_list_and_delete_sessions(self, tmp_path, monkeypatch):
+        db = tmp_path / "sessions.db"
+        monkeypatch.setattr("rubberduck.session.DEFAULT_DB_PATH", db)
+
+        runner = CliRunner()
+        empty_res = runner.invoke(main, ["--list"])
+        assert empty_res.exit_code == 0
+        assert "No saved sessions" in empty_res.output
+
+        from rubberduck.session import save_session
+        save_session("bug-1", [{"role": "system", "content": "s"}], "stoic", "m", str(db))
+
+        list_res = runner.invoke(main, ["--list"])
+        assert list_res.exit_code == 0
+        assert "bug-1" in list_res.output
+
+        del_res = runner.invoke(main, ["--delete", "bug-1"])
+        assert del_res.exit_code == 0
+        assert "Deleted session: bug-1" in del_res.output
+
+        del_missing = runner.invoke(main, ["--delete", "bug-1"])
+        assert del_missing.exit_code == 0
+        assert "Session not found: bug-1" in del_missing.output
+
+    @patch("rubberduck.client.OpenAI")
+    def test_history_and_unknown_slash_command(self, mock_openai_cls):
+        mock_client = MagicMock()
+        mock_openai_cls.return_value = mock_client
+        mock_client.chat.completions.create.return_value = MagicMock(
+            choices=[MagicMock(message=MagicMock(content="What failed?"))]
+        )
+
+        runner = CliRunner()
+        result = runner.invoke(main, ["bug"], input="/history\n/unknown\n/quit\n")
+
+        assert result.exit_code == 0
+        assert "Commands: /quit" in result.output
+        assert result.output.count("What failed?") >= 2

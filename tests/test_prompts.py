@@ -36,6 +36,11 @@ class TestToneLookup:
         tone = get_tone("")
         assert tone["name"] == "Stoic"
 
+    def test_tone_lookup_is_case_insensitive(self):
+        assert get_tone("Stoic")["name"] == "Stoic"
+        assert get_tone("CURIOUS")["name"] == "Curious"
+        assert get_tone(" socratic ")["name"] == "Socratic"
+
     @pytest.mark.parametrize("name", ["stoic", "socratic", "curious"])
     def test_every_tone_has_required_fields(self, name):
         tone = get_tone(name)

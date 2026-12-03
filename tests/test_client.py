@@ -79,6 +79,17 @@ class TestDuckClientMessageManagement:
         # Original should be unaffected
         assert len(client.messages) == 1
 
+    def test_switch_tone_preserves_history(self, config):
+        client = DuckClient(config)
+        client.set_system("old system")
+        client.seed("my bug")
+        client.switch_tone("curious", "curious system")
+
+        assert client.config.tone == "curious"
+        assert len(client.messages) == 2
+        assert client.messages[0] == {"role": "system", "content": "curious system"}
+        assert client.messages[1] == {"role": "user", "content": "my bug"}
+
 
 class TestDuckClientAsk:
     @patch("rubberduck.client.OpenAI")

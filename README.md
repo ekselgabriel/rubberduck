@@ -51,6 +51,14 @@ It's rubber duck debugging, but the duck actually pushes back.
 ## Install
 
 ```bash
+pip install git+https://github.com/ekselgabriel/rubberduck.git
+```
+
+Or clone locally for development:
+
+```bash
+git clone https://github.com/ekselgabriel/rubberduck.git
+cd rubberduck
 pip install -e .
 ```
 

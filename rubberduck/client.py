@@ -45,6 +45,14 @@ class DuckClient:
         """Set the system prompt that locks rubberduck into question-only mode."""
         self.messages = [{"role": "system", "content": system_prompt}]
 
+    def switch_tone(self, tone_name: str, system_prompt: str) -> None:
+        """Switch tone mid-session without discarding conversation history."""
+        self.config.tone = tone_name.strip().lower()
+        if self.messages and self.messages[0].get("role") == "system":
+            self.messages[0]["content"] = system_prompt
+        else:
+            self.messages.insert(0, {"role": "system", "content": system_prompt})
+
     def seed(self, context: str) -> None:
         """Seed the conversation with user context (file contents, bug description, etc.)."""
         if context:

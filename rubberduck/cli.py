@@ -65,7 +65,14 @@ def _read_file(path: str) -> str:
 def _read_git_diff() -> str:
     """Read unstaged (or staged) git diff as debugging context."""
     for args in (["git", "diff"], ["git", "diff", "--staged"]):
-        proc = subprocess.run(args, capture_output=True, text=True, check=False)
+        proc = subprocess.run(
+            args,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
         if proc.returncode != 0:
             console.print(f"[red]Failed to read git diff: {proc.stderr.strip()}[/red]")
             sys.exit(1)
@@ -204,13 +211,26 @@ def _run_session(
                      if m["role"] == "user"),
                     "",
                 )
-                if last_user:
-                    # Remove last assistant question, ask again
-                    if client.messages and client.messages[-1]["role"] == "assistant":
-                        client.messages.pop()
+                if not last_user:
+                    console.print("[dim]Nothing to re-ask yet — answer the current question first.[/dim]")
+                    continue
+                removed = None
+                if client.messages and client.messages[-1]["role"] == "assistant":
+                    removed = client.messages.pop()
+                try:
                     question = client.ask("Ask me a different question.")
                     _print_question(question)
-                    continue
+                except KeyboardInterrupt:
+                    if removed is not None:
+                        client.messages.append(removed)
+                    console.print("\n[dim]Interrupted.[/dim]")
+                    break
+                except Exception as e:
+                    if removed is not None:
+                        client.messages.append(removed)
+                    _print_llm_error(e)
+                    break
+                continue
             elif cmd.startswith("/tone"):
                 parts = cmd.split(maxsplit=1)
                 if len(parts) < 2 or parts[1] not in ("stoic", "socratic", "curious"):
@@ -218,7 +238,7 @@ def _run_session(
                     continue
                 new_tone = parts[1]
                 tone = get_tone(new_tone)
-                client.set_system(tone["system"])
+                client.switch_tone(new_tone, tone["system"])
                 console.print(f"[dim]Tone switched to: {new_tone}[/dim]")
                 continue
             else:
@@ -318,6 +338,9 @@ def main(input_text: str | None, file_path: str | None, use_diff: bool,
     if resume_name:
         if client.restore(resume_name):
             resumed = True
+            if tone_name:
+                override_key = tone_name.strip().lower()
+                client.switch_tone(override_key, get_tone(override_key)["system"])
             console.print(f"[dim]Resumed session: {resume_name}[/dim]")
         else:
             console.print(f"[red]Session not found: {resume_name}[/red]")
@@ -346,6 +369,7 @@ def main(input_text: str | None, file_path: str | None, use_diff: bool,
     _run_session(client, context, active_tone["name"], resumed=resumed)
 
     # Persist session if --save was passed or an existing session was resumed
+    active_tone = get_tone(client.config.tone)
     target_save = save_name or resume_name
     if target_save:
         client.save(target_save)

@@ -23,6 +23,11 @@ env/
 *.swo
 *~
 
+# Test & coverage
+.coverage
+.pytest_cache/
+htmlcov/
+
 # OS
 .DS_Store
 Thumbs.db

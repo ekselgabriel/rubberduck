@@ -9,7 +9,7 @@ description = "An AI that refuses to answer. It only asks questions. And that's 
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-authors = [{ name = "rubberduck" }]
+authors = [{ name = "ekselgabriel" }]
 dependencies = [
     "openai>=1.0.0",
     "click>=8.1.0",
@@ -29,6 +29,11 @@ addopts = "-v --tb=short"
 
 [project.scripts]
 rubberduck = "rubberduck.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/ekselgabriel/rubberduck"
+Repository = "https://github.com/ekselgabriel/rubberduck"
+Issues = "https://github.com/ekselgabriel/rubberduck/issues"
 
 [tool.setuptools.packages.find]
 where = ["."]
